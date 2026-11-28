@@ -394,7 +394,7 @@ begin
   select * into v_session from public.sessions where id = v_team.session_id;
   if v_session.status <> 'active' then return jsonb_build_object('result', 'not_active'); end if;
   if v_team.finished_at is not null then return jsonb_build_object('result', 'finished'); end if;
-  if v_team.current_step <> p_expected_step then return jsonb_build_object('result', 'stale'); end if;
+  if p_expected_step is distinct from v_team.current_step then return jsonb_build_object('result', 'stale'); end if;
   perform private.advance_team(v_team, v_session.puzzle_count, 'host');
   perform private.notify_session(v_session.id);
   return jsonb_build_object('result', 'advanced');

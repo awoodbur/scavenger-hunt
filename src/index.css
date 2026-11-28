@@ -1,0 +1,110 @@
+@import 'tailwindcss';
+
+@theme {
+  --font-display: 'Bricolage Grotesque', ui-sans-serif, system-ui, sans-serif;
+  --font-sans: 'Atkinson Hyperlegible Next', ui-sans-serif, system-ui, sans-serif;
+
+  --color-night: #10233a;
+  --color-night-deep: #0a1828;
+  --color-night-soft: #1b3552;
+  --color-moss: #2f5d50;
+  --color-moss-light: #5f9c84;
+  --color-lantern: #ffb627;
+  --color-lantern-soft: #ffe3a3;
+  --color-coral: #ff6b5b;
+  --color-chalk: #eef3ea;
+  --color-chalk-deep: #dde7da;
+  --color-ink: #182230;
+  --color-ink-soft: #4b5a6b;
+}
+
+html {
+  -webkit-tap-highlight-color: transparent;
+}
+body {
+  font-family: var(--font-sans);
+  color: var(--color-ink);
+  background: var(--color-chalk);
+  text-rendering: optimizeLegibility;
+}
+
+:focus-visible {
+  outline: 3px solid var(--color-lantern);
+  outline-offset: 2px;
+}
+
+/* Topographic contour backdrop for the player world */
+.night-world {
+  background-color: var(--color-night);
+  background-image:
+    radial-gradient(120% 70% at 50% -10%, rgb(255 182 39 / 0.16), transparent 60%),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='320' height='320' viewBox='0 0 320 320'%3E%3Cg fill='none' stroke='%23ffffff' stroke-opacity='0.05' stroke-width='1.2'%3E%3Cpath d='M-20 80c60-40 120 30 180 0s120-50 180-10'/%3E%3Cpath d='M-20 120c60-40 120 30 180 0s120-50 180-10'/%3E%3Cpath d='M-20 200c50 30 110-40 170-10s130 40 190 0'/%3E%3Cpath d='M-20 240c50 30 110-40 170-10s130 40 190 0'/%3E%3Cellipse cx='240' cy='290' rx='50' ry='22'/%3E%3Cellipse cx='240' cy='290' rx='28' ry='11'/%3E%3C/g%3E%3C/svg%3E");
+  color: #f3f6f1;
+  min-height: 100dvh;
+}
+
+.chalk-world {
+  background-color: var(--color-chalk);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='420' height='420'%3E%3Cg fill='none' stroke='%232f5d50' stroke-opacity='0.06'%3E%3Cpath d='M0 60c80-30 140 40 220 10s140-30 200 0'/%3E%3Cpath d='M0 300c90 20 150-50 230-20s130 30 190 0'/%3E%3C/g%3E%3C/svg%3E");
+  min-height: 100dvh;
+}
+
+/* Rich text rendered from host HTML */
+.prose-clue p { margin: 0 0 0.85em; }
+.prose-clue p:last-child { margin-bottom: 0; }
+.prose-clue h2 { font-family: var(--font-display); font-size: 1.35em; font-weight: 700; margin: 0.6em 0 0.4em; }
+.prose-clue h3 { font-family: var(--font-display); font-size: 1.15em; font-weight: 700; margin: 0.6em 0 0.3em; }
+.prose-clue ul { list-style: disc; padding-left: 1.3em; margin: 0 0 0.85em; }
+.prose-clue ol { list-style: decimal; padding-left: 1.3em; margin: 0 0 0.85em; }
+.prose-clue blockquote { border-left: 3px solid var(--color-lantern); padding-left: 0.8em; font-style: italic; }
+.prose-clue a { text-decoration: underline; }
+.tiptap:focus { outline: none; }
+.tiptap p.is-editor-empty:first-child::before {
+  content: attr(data-placeholder); color: #8a97a5; float: left; height: 0; pointer-events: none;
+}
+
+@keyframes shake {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-10px); }
+  40% { transform: translateX(9px); }
+  60% { transform: translateX(-6px); }
+  80% { transform: translateX(4px); }
+}
+.animate-shake { animation: shake 0.42s ease-in-out; }
+
+@keyframes unlock-ring {
+  0% { transform: scale(0.3); opacity: 0.9; }
+  100% { transform: scale(2.6); opacity: 0; }
+}
+@keyframes unlock-pop {
+  0% { transform: scale(0.6) rotate(-8deg); opacity: 0; }
+  60% { transform: scale(1.08) rotate(2deg); opacity: 1; }
+  100% { transform: scale(1) rotate(0); opacity: 1; }
+}
+@keyframes card-rise {
+  0% { transform: translateY(24px) rotateX(18deg); opacity: 0; }
+  100% { transform: translateY(0) rotateX(0); opacity: 1; }
+}
+@keyframes ember {
+  0% { transform: translate(0, 0) scale(1); opacity: 1; }
+  100% { transform: translate(var(--dx), var(--dy)) scale(0.2); opacity: 0; }
+}
+@keyframes flicker {
+  0%, 100% { opacity: 1; } 45% { opacity: 0.86; } 55% { opacity: 0.95; }
+}
+.animate-unlock-ring { animation: unlock-ring 0.9s ease-out forwards; }
+.animate-unlock-pop { animation: unlock-pop 0.55s cubic-bezier(0.2, 0.9, 0.3, 1.3) forwards; }
+.animate-card-rise { animation: card-rise 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) both; transform-origin: top center; }
+.animate-ember { animation: ember 1s ease-out forwards; }
+.animate-flicker { animation: flicker 3s ease-in-out infinite; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
+}
+
+@media print {
+  .no-print { display: none !important; }
+  body { background: white !important; }
+  .print-break { break-after: page; }
+  .print-avoid { break-inside: avoid; }
+}
