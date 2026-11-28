@@ -8,3 +8,6 @@ supabase/.temp
 supabase/.branches
 .codex-out
 .playwright-mcp
+
+.vercel
+.env*
