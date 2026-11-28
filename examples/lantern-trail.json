@@ -1,0 +1,58 @@
+{
+  "format": "scavenger-hunt/v1",
+  "hunt": {
+    "title": "The Lantern Trail",
+    "description": "A five-stop family hunt around the house and garden. Each clue card hides a code word.",
+    "settings": {
+      "hints_enabled": true,
+      "hint_penalty_seconds": 60,
+      "wrong_penalty_seconds": 10,
+      "teams": [
+        { "name": "Red Foxes", "color": "#e4572e", "order_mode": "forward" },
+        { "name": "Blue Owls", "color": "#2e86ab", "order_mode": "reverse" }
+      ]
+    }
+  },
+  "puzzles": [
+    {
+      "title": "Where the Morning Begins",
+      "content": "<p>I have a face but never smile, and hands that never wave. Look beneath me where the hours are kept.</p>",
+      "image_url": null,
+      "answers": ["Ember", "embers"],
+      "hint": "Check the wall clock in the kitchen.",
+      "setup_notes": "Tape the card under the kitchen wall clock. Code word on card: EMBER."
+    },
+    {
+      "title": "The Paper Forest",
+      "content": "<p>Thousands of leaves, yet no tree in sight. Find the one bound in <strong>green</strong>, third from the left.</p>",
+      "image_url": null,
+      "answers": ["Compass"],
+      "hint": "Bookshelves are paper forests.",
+      "setup_notes": "Slip the card inside the third green book on the living-room shelf. Code: COMPASS."
+    },
+    {
+      "title": "Cold Storage",
+      "content": "<p>I keep secrets chilled. Look for the jar that <em>doesn't</em> belong.</p>",
+      "image_url": null,
+      "answers": ["Polar Star", "polarstar"],
+      "hint": "Open the fridge door, not the freezer.",
+      "setup_notes": "Put an empty jam jar on the top fridge shelf with the card inside. Code: POLAR STAR."
+    },
+    {
+      "title": "Garden Guardian",
+      "content": "<p>I stand all day with a watering can and never tire. Whisper the word written on my boots.</p>",
+      "image_url": null,
+      "answers": ["Thistle"],
+      "hint": "The garden gnome by the back door.",
+      "setup_notes": "Write THISTLE on masking tape and stick it to the gnome's boots."
+    },
+    {
+      "title": "The Final Light",
+      "content": "<p>Return to where the lanterns sleep. The last word waits in the box with a brass latch.</p>",
+      "image_url": null,
+      "answers": ["Homeward"],
+      "hint": "The hallway cupboard with the camping gear.",
+      "setup_notes": "Place the latched box in the hallway cupboard with treats and the card: HOMEWARD."
+    }
+  ]
+}
