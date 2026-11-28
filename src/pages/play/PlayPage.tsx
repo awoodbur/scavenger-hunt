@@ -32,10 +32,24 @@ export default function PlayPage() {
   const [netError, setNetError] = useState('');
   const latest = useRef(0);
 
+  const paused = useRef(false); // true while a submission/unlock animation owns the state
+
   const apply = useCallback((s: PlayerState) => {
     setState(s);
     setOffset(serverOffsetMs(s.server_now));
     setNetError('');
+  }, []);
+
+  // Mutation responses win over any poll that was already in flight.
+  const applyMutation = useCallback(
+    (s: PlayerState) => {
+      latest.current++;
+      apply(s);
+    },
+    [apply],
+  );
+  const setPaused = useCallback((p: boolean) => {
+    paused.current = p;
   }, []);
 
   const refresh = useCallback(async () => {
@@ -43,7 +57,7 @@ export default function PlayPage() {
     const ticket = ++latest.current;
     try {
       const s = await getPlayerState(token);
-      if (ticket === latest.current) apply(s);
+      if (ticket === latest.current && !paused.current) apply(s);
     } catch (e) {
       if (e instanceof ApiError && e.code === 'invalid_token') {
         clearToken();
@@ -92,7 +106,7 @@ export default function PlayPage() {
         <Notice title="This game was cancelled" body="Your host stopped the game. Thanks for playing." />
       )}
       {state.session.status === 'active' && state.puzzle && (
-        <Clue key={state.puzzle.step} token={token} state={state} onState={apply} />
+        <Clue key={state.puzzle.step} token={token} state={state} onState={applyMutation} onPause={setPaused} />
       )}
       {(state.session.status === 'finished' || state.team.finished_at) && state.session.status !== 'cancelled' && (
         <Results state={state} />
@@ -183,7 +197,17 @@ function Notice({ title, body }: { title: string; body: string }) {
   );
 }
 
-function Clue({ token, state, onState }: { token: string; state: PlayerState; onState: (s: PlayerState) => void }) {
+function Clue({
+  token,
+  state,
+  onState,
+  onPause,
+}: {
+  token: string;
+  state: PlayerState;
+  onState: (s: PlayerState) => void;
+  onPause: (p: boolean) => void;
+}) {
   const puzzle = state.puzzle!;
   const [answer, setAnswer] = useState('');
   const [busy, setBusy] = useState(false);
@@ -220,9 +244,12 @@ function Clue({ token, state, onState }: { token: string; state: PlayerState; on
     if (!answer.trim() || busy || retryUntil) return;
     setBusy(true);
     setFeedback(null);
+    onPause(true);
+    let celebrating = false;
     try {
       const res = await submitAnswer(token, puzzle.step, answer);
       if (res.result === 'correct') {
+        celebrating = true; // polls stay paused until the unlock animation hands over the new state
         setBurst({ final: !!res.state.team.finished_at, next: res.state });
         return;
       }
@@ -242,8 +269,11 @@ function Clue({ token, state, onState }: { token: string; state: PlayerState; on
       setFeedback({ kind: 'info', text: friendlyError(err) });
     } finally {
       setBusy(false);
+      if (!celebrating) onPause(false);
     }
   };
+
+  useEffect(() => () => onPause(false), [onPause]);
 
   const takeHint = async () => {
     setHintBusy(true);
@@ -260,7 +290,11 @@ function Clue({ token, state, onState }: { token: string; state: PlayerState; on
 
   return (
     <section className="mt-6" style={{ perspective: '900px' }}>
-      {burst && <UnlockBurst final={burst.final} stop={puzzle.step + 1} onDone={() => onState(burst.next)} />}
+      {burst && <UnlockBurst final={burst.final} stop={puzzle.step + 1} onDone={() => {
+            onPause(false);
+            onState(burst.next);
+          }}
+        />}
 
       <article className="animate-card-rise rounded-[1.75rem] bg-[#fbf7ec] p-6 text-ink shadow-[0_20px_60px_rgb(0_0_0/0.35)] ring-1 ring-black/5">
         <p className="font-display font-bold text-moss">Clue {puzzle.step + 1}</p>

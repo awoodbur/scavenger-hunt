@@ -57,8 +57,8 @@ create table public.sessions (
   status public.session_status not null default 'lobby',
   is_preview boolean not null default false,
   hints_enabled boolean not null default true,
-  hint_penalty_seconds integer not null default 0 check (hint_penalty_seconds between 0 and 86400),
-  wrong_penalty_seconds integer not null default 0 check (wrong_penalty_seconds between 0 and 86400),
+  hint_penalty_seconds integer not null default 0 check (hint_penalty_seconds between 0 and 3600),
+  wrong_penalty_seconds integer not null default 0 check (wrong_penalty_seconds between 0 and 3600),
   puzzle_count integer not null check (puzzle_count > 0),
   created_at timestamptz not null default now(),
   started_at timestamptz,
@@ -202,11 +202,11 @@ language sql stable set search_path = '' as $$
   t as (
     select tm.id, tm.name, tm.color, tm.slot, tm.current_step, tm.finished_at, tm.hints_used,
            tm.wrong_attempts, tm.last_progress_at, tm.claimed_at,
-           tm.hints_used * s.hint_penalty_seconds + tm.wrong_attempts * s.wrong_penalty_seconds as penalty,
+           tm.hints_used::bigint * s.hint_penalty_seconds + tm.wrong_attempts::bigint * s.wrong_penalty_seconds as penalty,
            case when tm.finished_at is not null and s.started_at is not null
                 then extract(epoch from tm.finished_at - s.started_at) end as raw_seconds
     from public.teams tm cross join s
-    where tm.session_id = p_session
+    where tm.session_id = p_session and tm.claimed_at is not null -- empty slots never rank
   ),
   ranked as (
     select t.*, row_number() over (
@@ -269,7 +269,6 @@ declare
   v_mode text;
   v_order integer[];
   v_slot integer := 0;
-  v_code text;
 begin
   if v_uid is null then raise exception 'not_authenticated' using errcode = '42501'; end if;
 
@@ -288,29 +287,45 @@ begin
   end if;
   if v_preview then v_teams := jsonb_build_array(v_teams -> 0); end if;
 
-  loop
-    v_code := private.random_join_code();
-    exit when not exists (select 1 from public.sessions where join_code = v_code);
+  for i in 1..20 loop
+    begin
+      insert into public.sessions (hunt_id, owner_id, title, join_code, status, is_preview, hints_enabled,
+                                   hint_penalty_seconds, wrong_penalty_seconds, puzzle_count, started_at)
+      values (p_hunt_id, v_uid, v_hunt.title, private.random_join_code(),
+              case when v_preview then 'active' else 'lobby' end::public.session_status,
+              v_preview,
+              coalesce((p_config ->> 'hints_enabled')::boolean, true),
+              least(3600, greatest(0, coalesce((p_config ->> 'hint_penalty_seconds')::integer, 0))),
+              least(3600, greatest(0, coalesce((p_config ->> 'wrong_penalty_seconds')::integer, 0))),
+              v_count,
+              case when v_preview then now() end)
+      returning id into v_session;
+      exit;
+    exception when unique_violation then
+      null; -- join code collision: try another
+    end;
   end loop;
+  if v_session is null then raise exception 'join_code_exhausted'; end if;
 
-  insert into public.sessions (hunt_id, owner_id, title, join_code, status, is_preview, hints_enabled,
-                               hint_penalty_seconds, wrong_penalty_seconds, puzzle_count, started_at)
-  values (p_hunt_id, v_uid, v_hunt.title, v_code,
-          case when v_preview then 'active' else 'lobby' end::public.session_status,
-          v_preview,
-          coalesce((p_config ->> 'hints_enabled')::boolean, true),
-          greatest(0, coalesce((p_config ->> 'hint_penalty_seconds')::integer, 0)),
-          greatest(0, coalesce((p_config ->> 'wrong_penalty_seconds')::integer, 0)),
-          v_count,
-          case when v_preview then now() end)
-  returning id into v_session;
-
+  -- Snapshot in one statement, then validate the snapshot itself so concurrent template edits
+  -- can never produce a missing or unsolvable stop.
   insert into public.session_puzzles (session_id, idx, title, content, image_url, hint, setup_notes, answers)
   select v_session, (row_number() over (order by p.position, p.created_at, p.id))::integer - 1,
          p.title, p.content, p.image_url, nullif(btrim(coalesce(p.hint, '')), ''), p.setup_notes,
          array(select distinct public.normalize_answer(a) from unnest(p.answers) a
                where public.normalize_answer(a) <> '')
   from public.puzzles p where p.hunt_id = p_hunt_id;
+
+  select count(*) into v_count from public.session_puzzles where session_id = v_session;
+  if v_count = 0 then raise exception 'hunt_has_no_puzzles' using errcode = '22023'; end if;
+  if exists (select 1 from public.session_puzzles where session_id = v_session and cardinality(answers) = 0) then
+    raise exception 'puzzle_missing_answer' using errcode = '22023';
+  end if;
+  if exists (select 1 from public.session_puzzles sp, unnest(sp.answers) a
+             where sp.session_id = v_session and char_length(a) > 200) then
+    raise exception 'answer_too_long' using errcode = '22023';
+  end if;
+  update public.sessions set puzzle_count = v_count where id = v_session;
 
   for v_team in select * from jsonb_array_elements(v_teams) loop
     if coalesce(char_length(btrim(v_team ->> 'name')), 0) not between 1 and 40 then
@@ -391,8 +406,9 @@ begin
   select t.* into v_team from public.teams t join public.sessions s on s.id = t.session_id
    where t.id = p_team and s.owner_id = auth.uid() for update of t;
   if not found then raise exception 'team_not_found' using errcode = 'P0002'; end if;
-  select * into v_session from public.sessions where id = v_team.session_id;
+  select * into v_session from public.sessions where id = v_team.session_id for update;
   if v_session.status <> 'active' then return jsonb_build_object('result', 'not_active'); end if;
+  if v_team.claimed_at is null then return jsonb_build_object('result', 'not_joined'); end if;
   if v_team.finished_at is not null then return jsonb_build_object('result', 'finished'); end if;
   if p_expected_step is distinct from v_team.current_step then return jsonb_build_object('result', 'stale'); end if;
   perform private.advance_team(v_team, v_session.puzzle_count, 'host');
@@ -405,13 +421,17 @@ create function public.host_issue_team_token(p_team uuid) returns text
 language plpgsql security definer set search_path = '' as $$
 declare
   v_token text := private.random_token();
+  v_team public.teams;
 begin
-  update public.teams t set token_hash = private.hash_token(v_token), claimed_at = coalesce(t.claimed_at, now())
-   from public.sessions s
-   where t.id = p_team and s.id = t.session_id and s.owner_id = auth.uid()
-     and s.status in ('lobby', 'active');
+  -- Lock order everywhere: team row, then session row.
+  select t.* into v_team from public.teams t join public.sessions s on s.id = t.session_id
+   where t.id = p_team and s.owner_id = auth.uid() for update of t;
   if not found then raise exception 'team_not_found' using errcode = 'P0002'; end if;
-  perform private.notify_session((select session_id from public.teams where id = p_team));
+  perform 1 from public.sessions where id = v_team.session_id and status in ('lobby', 'active') for update;
+  if not found then raise exception 'session_not_running' using errcode = '22023'; end if;
+  update public.teams set token_hash = private.hash_token(v_token), claimed_at = coalesce(claimed_at, now())
+   where id = p_team;
+  perform private.notify_session(v_team.session_id);
   return v_token;
 end $$;
 
@@ -431,7 +451,7 @@ begin
                   'current_step', t.current_step, 'hints_used', t.hints_used,
                   'wrong_attempts', t.wrong_attempts, 'finished_at', t.finished_at,
                   'last_progress_at', t.last_progress_at,
-                  'penalty_seconds', t.hints_used * v.hint_penalty_seconds + t.wrong_attempts * v.wrong_penalty_seconds
+                  'penalty_seconds', t.hints_used::bigint * v.hint_penalty_seconds + t.wrong_attempts::bigint * v.wrong_penalty_seconds
                 ) order by t.slot), '[]'::jsonb)
               from public.teams t where t.session_id = p_session),
     'attempts', (select coalesce(jsonb_agg(x order by x.created_at desc), '[]'::jsonb) from (
@@ -462,16 +482,19 @@ create function public.claim_team(p_join_code text, p_team uuid) returns text
 language plpgsql security definer set search_path = '' as $$
 declare
   v_token text := private.random_token();
-  v_session uuid;
+  v_team public.teams;
 begin
-  update public.teams t set token_hash = private.hash_token(v_token), claimed_at = now()
-   from public.sessions s
-   where t.id = p_team and s.id = t.session_id and t.token_hash is null
-     and s.join_code = upper(btrim(coalesce(p_join_code, ''))) and not s.is_preview
-     and s.status in ('lobby', 'active')
-  returning t.session_id into v_session;
-  if v_session is null then raise exception 'team_unavailable' using errcode = '22023'; end if;
-  perform private.notify_session(v_session);
+  select * into v_team from public.teams where id = p_team for update;
+  if not found or v_team.token_hash is not null then
+    raise exception 'team_unavailable' using errcode = '22023';
+  end if;
+  perform 1 from public.sessions s
+   where s.id = v_team.session_id and s.join_code = upper(btrim(coalesce(p_join_code, '')))
+     and not s.is_preview and s.status in ('lobby', 'active')
+   for update;
+  if not found then raise exception 'team_unavailable' using errcode = '22023'; end if;
+  update public.teams set token_hash = private.hash_token(v_token), claimed_at = now() where id = p_team;
+  perform private.notify_session(v_team.session_id);
   return v_token;
 end $$;
 
@@ -525,7 +548,7 @@ begin
     'team', jsonb_build_object(
       'id', t.id, 'name', t.name, 'color', t.color, 'solved', t.current_step,
       'finished_at', t.finished_at, 'hints_used', t.hints_used, 'wrong_attempts', t.wrong_attempts,
-      'penalty_seconds', t.hints_used * s.hint_penalty_seconds + t.wrong_attempts * s.wrong_penalty_seconds,
+      'penalty_seconds', t.hints_used::bigint * s.hint_penalty_seconds + t.wrong_attempts::bigint * s.wrong_penalty_seconds,
       'elapsed_seconds', case when s.started_at is null then 0
                               else greatest(0, round(extract(epoch from v_end - s.started_at))) end),
     'puzzle', v_puzzle,
@@ -554,8 +577,11 @@ declare
   v_result text;
   c_window constant interval := interval '30 seconds';
   c_max constant integer := 6;
+  v_norm text := public.normalize_answer(left(coalesce(p_answer, ''), 500));
 begin
-  select * into v_session from public.sessions where id = v_team.session_id;
+  -- Lock order everywhere: team row (above), then session row. This serializes progress with
+  -- end/cancel and makes the "all teams finished" check see every other team's committed finish.
+  select * into v_session from public.sessions where id = v_team.session_id for update;
   if v_session.status <> 'active' then
     v_result := 'not_active';
   elsif v_team.finished_at is not null then
@@ -571,7 +597,14 @@ begin
         'state', private.player_state(v_team.id));
     end if;
 
-    select public.normalize_answer(left(coalesce(p_answer, ''), 500)) = any (sp.answers) into v_correct
+    -- A retried identical wrong guess (e.g. response lost on a flaky network) is not charged twice.
+    if exists (select 1 from public.attempts where team_id = v_team.id and step = v_team.current_step
+               and not correct and public.normalize_answer(answer) = v_norm
+               and created_at > now() - interval '15 seconds') then
+      return jsonb_build_object('result', 'incorrect', 'state', private.player_state(v_team.id));
+    end if;
+
+    select v_norm = any (sp.answers) into v_correct
       from public.session_puzzles sp
      where sp.session_id = v_session.id and sp.idx = v_team.puzzle_order[v_team.current_step + 1];
     v_correct := coalesce(v_correct, false);
@@ -600,7 +633,7 @@ declare
   v_hint text;
   v_inserted integer;
 begin
-  select * into v_session from public.sessions where id = v_team.session_id;
+  select * into v_session from public.sessions where id = v_team.session_id for update;
   if v_session.status <> 'active' or v_team.finished_at is not null or not v_session.hints_enabled
      or p_step is distinct from v_team.current_step then
     return jsonb_build_object('result', 'unavailable', 'state', private.player_state(v_team.id));

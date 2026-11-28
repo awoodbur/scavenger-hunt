@@ -12,7 +12,23 @@ export function useSessionSignal(sessionId: string | null | undefined, onChange:
   }, [onChange]);
 
   useEffect(() => {
-    const fire = () => cb.current();
+    // Coalesce bursts (e.g. many teams solving at once, or a flood of pings) into at most
+    // one refetch per second, with a trailing call so the latest change is never missed.
+    let last = 0;
+    let trailing: number | undefined;
+    const fire = () => {
+      const wait = 1000 - (Date.now() - last);
+      if (wait <= 0) {
+        last = Date.now();
+        cb.current();
+      } else if (trailing === undefined) {
+        trailing = window.setTimeout(() => {
+          trailing = undefined;
+          last = Date.now();
+          cb.current();
+        }, wait);
+      }
+    };
     const onVisible = () => document.visibilityState === 'visible' && fire();
     window.addEventListener('online', fire);
     document.addEventListener('visibilitychange', onVisible);
@@ -31,6 +47,7 @@ export function useSessionSignal(sessionId: string | null | undefined, onChange:
       window.removeEventListener('online', fire);
       document.removeEventListener('visibilitychange', onVisible);
       window.clearInterval(timer);
+      window.clearTimeout(trailing);
       if (channel) void supabase.removeChannel(channel);
     };
   }, [sessionId, pollMs]);

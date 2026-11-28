@@ -11,6 +11,11 @@ create role anon nologin;
 create role authenticated nologin;
 create role service_role nologin bypassrls;
 grant usage on schema public to anon, authenticated, service_role;
+-- Mirror hosted Supabase: new public objects are granted to the API roles by default,
+-- so the migrations' explicit revokes are what actually protect the data.
+alter default privileges in schema public grant all on tables to anon, authenticated, service_role;
+alter default privileges in schema public grant all on functions to anon, authenticated, service_role;
+alter default privileges in schema public grant all on sequences to anon, authenticated, service_role;
 
 create schema auth;
 create table auth.users (id uuid primary key, email text);

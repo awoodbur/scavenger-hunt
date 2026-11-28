@@ -81,7 +81,7 @@ describe('gameplay', () => {
   it('rate limits the seventh attempt and accepts a submission once the oldest attempt expires', async () => {
     const { token, teamId, sessionId } = await setup();
     for (let attempt = 1; attempt <= 6; attempt++) {
-      expect(await submit(db, token, 0, 'incorrect code')).toMatchObject({
+      expect(await submit(db, token, 0, `incorrect code ${attempt}`)).toMatchObject({
         result: 'incorrect', state: { team: { solved: 0, wrong_attempts: attempt } },
       });
     }

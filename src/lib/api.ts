@@ -25,6 +25,8 @@ const FRIENDLY: Record<string, string> = {
   invalid_team_name: 'Team names need 1–40 characters.',
   invalid_team_color: 'Pick a color for every team.',
   invalid_team_count: 'Use between 1 and 20 teams.',
+  answer_too_long: 'Accepted answers must be 200 characters or fewer.',
+  session_not_running: 'This game has already ended.',
   session_not_in_lobby: 'This game has already started.',
   session_not_found: 'Game not found.',
 };
