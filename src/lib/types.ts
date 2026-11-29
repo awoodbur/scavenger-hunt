@@ -15,6 +15,23 @@ export interface HuntSettings {
   hints_enabled?: boolean;
   hint_penalty_seconds?: number;
   wrong_penalty_seconds?: number;
+  /** The last puzzle is a finale: reverse/shuffled orders keep it last for every team. */
+  final_fixed?: boolean;
+}
+
+/** Puzzle order for a team, mirroring create_session (used for previews in the launch screen). */
+export function orderFor(mode: OrderMode, n: number, finalFixed: boolean): number[] | null {
+  const free = finalFixed && n > 1 ? n - 1 : n;
+  const head = Array.from({ length: free }, (_, i) => i);
+  const tail = Array.from({ length: n - free }, (_, i) => free + i);
+  if (mode === 'forward') return [...head, ...tail];
+  if (mode === 'reverse') return [...head.reverse(), ...tail];
+  return null; // shuffled is decided by the server; custom is the host's own list
+}
+
+/** Moves the finale to the end of a custom order (no-op when it is already there). */
+export function pinFinale(order: number[], n: number): number[] {
+  return [...order.filter((i) => i !== n - 1), n - 1];
 }
 
 /** A hunt's scoring rules with defaults filled in. Used by the editor, playtest and launch. */
@@ -32,6 +49,7 @@ export interface SessionConfig {
   hint_penalty_seconds: number;
   wrong_penalty_seconds: number;
   is_preview?: boolean;
+  final_fixed?: boolean;
 }
 
 export interface Hunt {

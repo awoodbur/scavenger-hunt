@@ -242,7 +242,7 @@ export default function EditorPage() {
             <SortableContext items={puzzles.map((p) => p.id)} strategy={verticalListSortingStrategy}>
               <ol className="grid gap-1.5">
                 {puzzles.map((p, i) => (
-                  <SortableRow key={p.id} puzzle={p} index={i} active={p.id === selected} onSelect={() => setSelected(p.id)} />
+                  <SortableRow key={p.id} puzzle={p} index={i} active={p.id === selected} finale={!!hunt.settings.final_fixed && puzzles.length > 1 && i === puzzles.length - 1} onSelect={() => setSelected(p.id)} />
                 ))}
               </ol>
             </SortableContext>
@@ -250,6 +250,18 @@ export default function EditorPage() {
           <Button variant="secondary" className="mt-3 w-full border-2 border-dashed border-ink/15 ring-0" onClick={addPuzzle}>
             Add puzzle
           </Button>
+          <label className="mt-4 flex items-start gap-2.5 rounded-xl px-1">
+            <input
+              type="checkbox"
+              className="mt-0.5 size-5 shrink-0 accent-moss"
+              checked={!!hunt.settings.final_fixed}
+              onChange={(e) => patchSettings({ final_fixed: e.target.checked })}
+            />
+            <span>
+              <span className="block font-bold">Last puzzle is the finale</span>
+              <span className="block text-sm text-ink-soft">Every team ends here. Reverse and shuffled orders only rearrange the puzzles before it.</span>
+            </span>
+          </label>
           <ScoringPanel settings={hunt.settings} onChange={patchSettings} />
         </aside>
 
@@ -299,7 +311,7 @@ function SaveIndicator({ state }: { state: SaveState }) {
   );
 }
 
-function SortableRow({ puzzle, index, active, onSelect }: { puzzle: Puzzle; index: number; active: boolean; onSelect: () => void }) {
+function SortableRow({ puzzle, index, active, finale, onSelect }: { puzzle: Puzzle; index: number; active: boolean; finale: boolean; onSelect: () => void }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: puzzle.id });
   return (
     <li
@@ -324,6 +336,7 @@ function SortableRow({ puzzle, index, active, onSelect }: { puzzle: Puzzle; inde
           {index + 1}
         </span>
         <span className="min-w-0 flex-1 truncate font-bold">{puzzle.title || 'Untitled'}</span>
+        {finale && <span className="shrink-0 rounded-full bg-lantern/25 px-2 py-0.5 text-xs font-bold text-[#7a5300]">Finale</span>}
         {puzzle.answers.length === 0 && <span className="size-2.5 shrink-0 rounded-full bg-lantern" title="Needs an answer" />}
       </button>
     </li>

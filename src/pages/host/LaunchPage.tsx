@@ -5,7 +5,7 @@ import { supabase } from '../../lib/supabase';
 import { createSession, friendlyError } from '../../lib/api';
 import { TEAM_COLORS } from '../../lib/format';
 import { Button, ErrorNote, Field, Input, Spinner } from '../../components/ui';
-import { scoringOf, type Hunt, type OrderMode, type Puzzle, type SessionConfig, type TeamConfig } from '../../lib/types';
+import { orderFor, pinFinale, scoringOf, type Hunt, type OrderMode, type Puzzle, type SessionConfig, type TeamConfig } from '../../lib/types';
 
 const DEFAULT_NAMES = ['Red Foxes', 'Blue Owls', 'Green Frogs', 'Gold Bees', 'Purple Bats', 'Pink Flamingos', 'Teal Otters', 'Brown Bears'];
 const MODES: { value: OrderMode; label: string }[] = [
@@ -37,11 +37,13 @@ export default function LaunchPage() {
         setPuzzles(puzzles);
         const s = hunt.settings;
         const n = puzzles.length;
+        const finalFixed = !!s.final_fixed && n > 1;
+        const fixCustom = (o: number[]) => (finalFixed ? pinFinale(o, n) : o);
         const teams = (s.teams?.length ? s.teams : [defaultTeam(0), defaultTeam(1)]).map((t) => ({
           ...t,
-          custom_order: t.custom_order?.length === n ? t.custom_order : Array.from({ length: n }, (_, i) => i),
+          custom_order: fixCustom(t.custom_order?.length === n ? t.custom_order : Array.from({ length: n }, (_, i) => i)),
         }));
-        setCfg({ teams, ...scoringOf(s) });
+        setCfg({ teams, ...scoringOf(s), final_fixed: finalFixed });
       })
       .catch((e) => setError(e.message));
   }, [huntId]);
@@ -144,8 +146,14 @@ export default function LaunchPage() {
                     </button>
                   ))}
                 </div>
+                <OrderPreview mode={t.order_mode} n={puzzles.length} finalFixed={!!cfg.final_fixed} />
                 {t.order_mode === 'custom' && (
-                  <CustomOrder puzzles={puzzles} order={t.custom_order!} onChange={(custom_order) => setTeam(i, { custom_order })} />
+                  <CustomOrder
+                    puzzles={puzzles}
+                    order={t.custom_order!}
+                    pinLast={!!cfg.final_fixed}
+                    onChange={(custom_order) => setTeam(i, { custom_order })}
+                  />
                 )}
               </div>
             </li>
@@ -156,7 +164,7 @@ export default function LaunchPage() {
           className="mt-3"
           disabled={cfg.teams.length >= 20}
           onClick={() =>
-            setCfg({ ...cfg, teams: [...cfg.teams, { ...defaultTeam(cfg.teams.length), custom_order: puzzles.map((_, i) => i) }] })
+            setCfg({ ...cfg, teams: [...cfg.teams, { ...defaultTeam(cfg.teams.length), custom_order: puzzles.map((_, i) => i) }] }) // identity order already ends on the finale
           }
         >
           Add team
@@ -169,9 +177,10 @@ export default function LaunchPage() {
           {cfg.hints_enabled ? `Hints allowed, +${cfg.hint_penalty_seconds}s each.` : 'Hints off.'}{' '}
           {cfg.wrong_penalty_seconds ? `Wrong codes +${cfg.wrong_penalty_seconds}s each.` : 'No penalty for wrong codes.'}{' '}
           Fastest final time wins.
+          {cfg.final_fixed && ` Every team finishes on puzzle ${puzzles.length}, ${puzzles[puzzles.length - 1]?.title || 'the finale'}.`}
         </p>
         <Link to={`/host/hunts/${hunt.id}`} className="mt-2 inline-block text-sm font-bold text-moss hover:underline">
-          Change scoring in the editor
+          Change scoring or the finale in the editor
         </Link>
       </section>
 
@@ -191,10 +200,23 @@ export default function LaunchPage() {
   );
 }
 
-function CustomOrder({ puzzles, order, onChange }: { puzzles: Puzzle[]; order: number[]; onChange: (o: number[]) => void }) {
+/** Shows the stop order a team will get, by puzzle number from the editor. */
+function OrderPreview({ mode, n, finalFixed }: { mode: OrderMode; n: number; finalFixed: boolean }) {
+  if (mode === 'custom' || n < 2) return null;
+  const order = orderFor(mode, n, finalFixed);
+  const text = order
+    ? order.map((x) => x + 1).join(' → ')
+    : finalFixed
+      ? `Puzzles 1–${n - 1} in a random order → ${n}`
+      : 'Every puzzle in a random order';
+  return <p className="mt-2 text-sm text-ink-soft">{text}</p>;
+}
+
+function CustomOrder({ puzzles, order, pinLast, onChange }: { puzzles: Puzzle[]; order: number[]; pinLast: boolean; onChange: (o: number[]) => void }) {
+  const movable = pinLast ? order.length - 1 : order.length; // the finale's row stays put
   const move = (i: number, d: -1 | 1) => {
     const j = i + d;
-    if (j < 0 || j >= order.length) return;
+    if (j < 0 || j >= movable) return;
     const next = [...order];
     [next[i], next[j]] = [next[j], next[i]];
     onChange(next);
@@ -205,17 +227,23 @@ function CustomOrder({ puzzles, order, onChange }: { puzzles: Puzzle[]; order: n
         <li key={idx} className="flex items-center gap-2 rounded-lg bg-chalk px-2 py-1">
           <span className="w-6 text-center font-display font-bold text-ink-soft">{i + 1}</span>
           <span className="min-w-0 flex-1 truncate">{puzzles[idx]?.title || `Puzzle ${idx + 1}`}</span>
+          {i >= movable ? (
+            <span className="px-2 text-xs font-bold text-[#7a5300]">Finale</span>
+          ) : (
+            <>
           <button className="grid size-8 place-items-center rounded-md hover:bg-ink/10 disabled:opacity-30" disabled={i === 0} onClick={() => move(i, -1)} aria-label="Move up">
             ↑
           </button>
           <button
             className="grid size-8 place-items-center rounded-md hover:bg-ink/10 disabled:opacity-30"
-            disabled={i === order.length - 1}
+            disabled={i === movable - 1}
             onClick={() => move(i, 1)}
             aria-label="Move down"
           >
             ↓
           </button>
+            </>
+          )}
         </li>
       ))}
     </ol>

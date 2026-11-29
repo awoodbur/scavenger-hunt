@@ -53,6 +53,7 @@ function readSettings(value: unknown): HuntSettings {
   const settings: HuntSettings = {};
   if (!isRecord(value)) return settings;
   if (typeof value.hints_enabled === 'boolean') settings.hints_enabled = value.hints_enabled;
+  if (typeof value.final_fixed === 'boolean') settings.final_fixed = value.final_fixed;
   for (const key of ['hint_penalty_seconds', 'wrong_penalty_seconds'] as const) {
     const penalty = value[key];
     if (typeof penalty === 'number' && Number.isInteger(penalty) && penalty >= 0 && penalty <= 86400) {
