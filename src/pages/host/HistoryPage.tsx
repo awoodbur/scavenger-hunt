@@ -5,12 +5,14 @@ import { ErrorNote, Spinner, StatusBadge } from '../../components/ui';
 import type { SessionRow } from '../../lib/types';
 
 export default function HistoryPage() {
-  const [rows, setRows] = useState<(SessionRow & { teams: { count: number }[] })[] | null>(null);
+  // Embed team ids, not teams(count): hosts only have column-level SELECT on teams (token_hash is
+  // withheld), and PostgREST's embedded count can touch every column, which fails with 42501.
+  const [rows, setRows] = useState<(SessionRow & { teams: { id: string }[] })[] | null>(null);
   const [showPlaytests, setShowPlaytests] = useState(false);
   const [error, setError] = useState('');
 
   const load = useCallback(async () => {
-    const { data, error } = await supabase.from('sessions').select('*, teams(count)').order('created_at', { ascending: false }).limit(200);
+    const { data, error } = await supabase.from('sessions').select('*, teams(id)').order('created_at', { ascending: false }).limit(200);
     if (error) setError(error.message);
     else setRows(data as never);
   }, []);
@@ -61,7 +63,7 @@ export default function HistoryPage() {
               <Link to={`/host/sessions/${s.id}`} className="min-w-0 flex-1 basis-60">
                 <span className="block truncate font-display text-lg font-bold hover:text-moss">{s.title}</span>
                 <span className="text-sm text-ink-soft">
-                  {new Date(s.created_at).toLocaleString()}, {s.teams[0]?.count ?? 0} teams, code {s.join_code}
+                  {new Date(s.created_at).toLocaleString()}, {s.teams.length} teams, code {s.join_code}
                   {s.is_preview && ', playtest'}
                 </span>
               </Link>

@@ -150,7 +150,7 @@ export default function EditorPage() {
       const id = await createSession(hunt.id, {
         is_preview: true,
         hints_enabled: s.hints_enabled ?? true,
-        hint_penalty_seconds: s.hint_penalty_seconds ?? 0,
+        hint_penalty_seconds: s.hint_penalty_seconds ?? 60, // same default as the Launch screen
         wrong_penalty_seconds: s.wrong_penalty_seconds ?? 0,
         teams: [{ name: 'Playtest', color: '#ffb627', order_mode: 'forward' }],
       });
