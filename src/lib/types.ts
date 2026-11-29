@@ -17,6 +17,15 @@ export interface HuntSettings {
   wrong_penalty_seconds?: number;
 }
 
+/** A hunt's scoring rules with defaults filled in. Used by the editor, playtest and launch. */
+export function scoringOf(s: HuntSettings) {
+  return {
+    hints_enabled: s.hints_enabled ?? true,
+    hint_penalty_seconds: s.hint_penalty_seconds ?? 60,
+    wrong_penalty_seconds: s.wrong_penalty_seconds ?? 0,
+  };
+}
+
 export interface SessionConfig {
   teams: TeamConfig[];
   hints_enabled: boolean;

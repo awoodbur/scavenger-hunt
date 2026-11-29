@@ -5,7 +5,7 @@ import { supabase } from '../../lib/supabase';
 import { createSession, friendlyError } from '../../lib/api';
 import { TEAM_COLORS } from '../../lib/format';
 import { Button, ErrorNote, Field, Input, Spinner } from '../../components/ui';
-import type { Hunt, OrderMode, Puzzle, SessionConfig, TeamConfig } from '../../lib/types';
+import { scoringOf, type Hunt, type OrderMode, type Puzzle, type SessionConfig, type TeamConfig } from '../../lib/types';
 
 const DEFAULT_NAMES = ['Red Foxes', 'Blue Owls', 'Green Frogs', 'Gold Bees', 'Purple Bats', 'Pink Flamingos', 'Teal Otters', 'Brown Bears'];
 const MODES: { value: OrderMode; label: string }[] = [
@@ -41,12 +41,7 @@ export default function LaunchPage() {
           ...t,
           custom_order: t.custom_order?.length === n ? t.custom_order : Array.from({ length: n }, (_, i) => i),
         }));
-        setCfg({
-          teams,
-          hints_enabled: s.hints_enabled ?? true,
-          hint_penalty_seconds: s.hint_penalty_seconds ?? 60,
-          wrong_penalty_seconds: s.wrong_penalty_seconds ?? 0,
-        });
+        setCfg({ teams, ...scoringOf(s) });
       })
       .catch((e) => setError(e.message));
   }, [huntId]);
@@ -69,10 +64,11 @@ export default function LaunchPage() {
       const teams = cfg.teams.map((t) => ({ ...t, name: t.name.trim(), custom_order: t.order_mode === 'custom' ? t.custom_order : undefined }));
       const config = { ...cfg, teams };
       if (saveDefaults) {
-        await supabase
+        const { error } = await supabase
           .from('hunts')
-          .update({ settings: { teams, hints_enabled: cfg.hints_enabled, hint_penalty_seconds: cfg.hint_penalty_seconds, wrong_penalty_seconds: cfg.wrong_penalty_seconds } })
+          .update({ settings: { ...hunt.settings, teams } })
           .eq('id', hunt.id);
+        if (error) throw error;
       }
       const id = await createSession(hunt.id, config);
       navigate(`/host/sessions/${id}`);
@@ -169,37 +165,14 @@ export default function LaunchPage() {
 
       <section className="mt-10 rounded-2xl bg-white p-5 ring-1 ring-ink/10">
         <h2 className="font-display text-2xl font-bold">Scoring</h2>
-        <p className="mt-1 text-ink-soft">Final time is the trail time plus penalties. Fastest final time wins.</p>
-        <div className="mt-4 grid gap-4 sm:grid-cols-3">
-          <label className="flex items-center gap-3 sm:col-span-3">
-            <input
-              type="checkbox"
-              className="size-5 accent-moss"
-              checked={cfg.hints_enabled}
-              onChange={(e) => setCfg({ ...cfg, hints_enabled: e.target.checked })}
-            />
-            <span className="font-bold">Allow hints</span>
-          </label>
-          <Field label="Seconds added per hint">
-            <Input
-              type="number"
-              min={0}
-              max={3600}
-              disabled={!cfg.hints_enabled}
-              value={cfg.hint_penalty_seconds}
-              onChange={(e) => setCfg({ ...cfg, hint_penalty_seconds: Math.max(0, Math.min(3600, Number(e.target.value) || 0)) })}
-            />
-          </Field>
-          <Field label="Seconds added per wrong code">
-            <Input
-              type="number"
-              min={0}
-              max={3600}
-              value={cfg.wrong_penalty_seconds}
-              onChange={(e) => setCfg({ ...cfg, wrong_penalty_seconds: Math.max(0, Math.min(3600, Number(e.target.value) || 0)) })}
-            />
-          </Field>
-        </div>
+        <p className="mt-1 text-ink-soft">
+          {cfg.hints_enabled ? `Hints allowed, +${cfg.hint_penalty_seconds}s each.` : 'Hints off.'}{' '}
+          {cfg.wrong_penalty_seconds ? `Wrong codes +${cfg.wrong_penalty_seconds}s each.` : 'No penalty for wrong codes.'}{' '}
+          Fastest final time wins.
+        </p>
+        <Link to={`/host/hunts/${hunt.id}`} className="mt-2 inline-block text-sm font-bold text-moss hover:underline">
+          Change scoring in the editor
+        </Link>
       </section>
 
       <div className="mt-8 flex flex-wrap items-center gap-4">
@@ -208,7 +181,7 @@ export default function LaunchPage() {
         </Button>
         <label className="flex items-center gap-2 text-ink-soft">
           <input type="checkbox" className="size-4 accent-moss" checked={saveDefaults} onChange={(e) => setSaveDefaults(e.target.checked)} />
-          Remember these settings for next time
+          Remember these teams for next time
         </label>
       </div>
       <div className="mt-4">

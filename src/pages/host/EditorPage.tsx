@@ -11,7 +11,7 @@ import { teamLinkUrl } from '../../lib/format';
 import { Button, ErrorNote, Field, Input, Modal, Spinner, Textarea } from '../../components/ui';
 import { RichTextEditor } from '../../components/RichTextEditor';
 import { AnswersInput } from '../../components/AnswersInput';
-import type { Hunt, Puzzle } from '../../lib/types';
+import { scoringOf, type Hunt, type HuntSettings, type Puzzle } from '../../lib/types';
 
 type SaveState = 'idle' | 'saving' | 'saved' | 'error';
 type PuzzlePatch = Partial<Pick<Puzzle, 'title' | 'content' | 'image_url' | 'answers' | 'hint' | 'setup_notes'>>;
@@ -94,6 +94,16 @@ export default function EditorPage() {
     });
   };
 
+  const patchSettings = (patch: Partial<HuntSettings>) => {
+    if (!hunt) return;
+    const settings = { ...hunt.settings, ...patch };
+    setHunt({ ...hunt, settings });
+    schedule('settings', async () => {
+      const { error } = await supabase.from('hunts').update({ settings }).eq('id', hunt.id);
+      if (error) throw error;
+    });
+  };
+
   const pending = useRef(new Map<string, PuzzlePatch>());
   const patchPuzzle = (id: string, patch: PuzzlePatch) => {
     setPuzzles((ps) => ps.map((p) => (p.id === id ? { ...p, ...patch } : p)));
@@ -146,12 +156,9 @@ export default function EditorPage() {
     setPreviewBusy(true);
     setError('');
     try {
-      const s = hunt.settings;
       const id = await createSession(hunt.id, {
         is_preview: true,
-        hints_enabled: s.hints_enabled ?? true,
-        hint_penalty_seconds: s.hint_penalty_seconds ?? 60, // same default as the Launch screen
-        wrong_penalty_seconds: s.wrong_penalty_seconds ?? 0,
+        ...scoringOf(hunt.settings),
         teams: [{ name: 'Playtest', color: '#ffb627', order_mode: 'forward' }],
       });
       const state = await getHostSession(id);
@@ -243,6 +250,7 @@ export default function EditorPage() {
           <Button variant="secondary" className="mt-3 w-full border-2 border-dashed border-ink/15 ring-0" onClick={addPuzzle}>
             Add puzzle
           </Button>
+          <ScoringPanel settings={hunt.settings} onChange={patchSettings} />
         </aside>
 
         <section>
@@ -401,7 +409,7 @@ function PuzzleForm({
           <AnswersInput value={puzzle.answers} onChange={(answers) => onPatch({ answers })} />
         </Field>
 
-        <Field label="Hint (optional)" hint="Players can reveal it for the time penalty you set at launch.">
+        <Field label="Hint (optional)" hint="Players can reveal it for the time penalty set under Scoring.">
           <Textarea value={puzzle.hint ?? ''} maxLength={2000} rows={2} className="min-h-0" onChange={(e) => onPatch({ hint: e.target.value || null })} />
         </Field>
 
@@ -416,6 +424,47 @@ function PuzzleForm({
             />
           </Field>
         </div>
+      </div>
+    </div>
+  );
+}
+
+function ScoringPanel({ settings, onChange }: { settings: HuntSettings; onChange: (patch: Partial<HuntSettings>) => void }) {
+  const s = scoringOf(settings);
+  const secs = (v: string) => Math.max(0, Math.min(3600, Math.round(Number(v)) || 0));
+  return (
+    <div className="mt-6 rounded-2xl bg-white p-4 ring-1 ring-ink/10">
+      <h2 className="font-display text-lg font-bold">Scoring</h2>
+      <p className="mt-0.5 text-sm text-ink-soft">Penalties are added to a team's trail time. Fastest final time wins.</p>
+      <label className="mt-3 flex items-center gap-2.5">
+        <input
+          type="checkbox"
+          className="size-5 accent-moss"
+          checked={s.hints_enabled}
+          onChange={(e) => onChange({ hints_enabled: e.target.checked })}
+        />
+        <span className="font-bold">Allow hints</span>
+      </label>
+      <div className="mt-3 grid grid-cols-2 gap-3">
+        <Field label="Seconds per hint">
+          <Input
+            type="number"
+            min={0}
+            max={3600}
+            disabled={!s.hints_enabled}
+            value={s.hint_penalty_seconds}
+            onChange={(e) => onChange({ hint_penalty_seconds: secs(e.target.value) })}
+          />
+        </Field>
+        <Field label="Seconds per wrong code">
+          <Input
+            type="number"
+            min={0}
+            max={3600}
+            value={s.wrong_penalty_seconds}
+            onChange={(e) => onChange({ wrong_penalty_seconds: secs(e.target.value) })}
+          />
+        </Field>
       </div>
     </div>
   );
